@@ -2,10 +2,13 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
+	"strconv"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -105,7 +108,10 @@ func (p PostgersStorage) GetAllTasks() ([]Task, error) {
 	var t Task
 	var ts []Task
 	que := `SELECT taskid,title,description,completed FROM tasks`
-	table, err := p.db.Query(que)
+	table, errQuery := p.db.Query(que)
+	if errQuery != nil {
+		return ts, errQuery
+	}
 	defer table.Close()
 	for table.Next() {
 		table.Scan(&t.ID, &t.Title, &t.Description, &t.Completed)
@@ -114,17 +120,21 @@ func (p PostgersStorage) GetAllTasks() ([]Task, error) {
 	if table.Err() != nil {
 		return ts, table.Err()
 	}
-	return ts, err
+	return ts, errQuery
 }
 func (p *PostgersStorage) GetTaskByID(id int64) (Task, error) {
 	var t Task
 	que := `SELECT * FROM tasks WHERE taskid = $1`
 	row := p.db.QueryRow(que, id)
-	if row == nil {
-		return t, errors.New("cant find this task")
+	errScan := row.Scan(&t.ID, &t.Title, &t.Description, &t.Completed)
+	if errScan != nil {
+		if errors.Is(errScan, sql.ErrNoRows) {
+			return t, fmt.Errorf("Task not found!!")
+		}
+		return t, errScan
 	}
-	row.Scan(&t.ID, &t.Title, &t.Description, &t.Completed)
-	return t, row.Err()
+
+	return t, nil
 }
 func (p *PostgersStorage) DeleteTask(id int64) error {
 
@@ -177,23 +187,18 @@ func main() {
 	// 	Description: "A Good Job",
 	// 	Completed:   false,
 	// }
-	ts2 := Task{
-		ID:          2,
-		Title:       "russian book",
-		Description: "A bad book",
-		Completed:   false,
-	}
+	// ts2 := Task{
+	// 	ID:          2,
+	// 	Title:       "russian book",
+	// 	Description: "A bad book",
+	// 	Completed:   false,
+	// }
+
+	// DataBase Section -- --- -- -- -- - -- -- - --- -- -- -- -- - -
 
 	dsn := os.Getenv("DATABASE_URL")
 	db, err := sql.Open("pgx", dsn)
 
-	storage := NewPostgresStorage(db)
-	manager := NewTaskManager(storage)
-
-	// fmt.Println(TskMn.Add(ts3))
-	fmt.Println(manager.Update(ts2))
-
-	// --
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -203,6 +208,68 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+
 	fmt.Println("connected to postgres")
+
+	storage := NewPostgresStorage(db)
+	manager := NewTaskManager(storage)
+
+	// Http Section  -- -- -- -- ---- --- --- --- -- -- -- - - --- -
+
+	http.HandleFunc("GET /tasks", func(w http.ResponseWriter, r *http.Request) {
+		tasks, errGetAll := manager.GetAll()
+
+		if errGetAll != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Println(errGetAll)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(tasks)
+	})
+	http.HandleFunc("POST /tasks", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		var t Task
+
+		errJson := json.NewDecoder(r.Body).Decode(&t)
+		if errJson != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+
+		id, errAdd := manager.Add(t)
+		if errAdd != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Println(err)
+			return
+		}
+
+		response := map[string]any{
+			"message": "Task created succesfully",
+			"id":      id,
+		}
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(response)
+	})
+	http.HandleFunc("GET /tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
+		strId := r.PathValue("id")
+		intId, errParse := strconv.ParseInt(strId, 10, 64)
+		if errParse != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Println(errParse)
+			return
+		}
+		task, errGet := manager.GetByID(intId)
+		if errGet != nil {
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Println(errGet)
+			return
+		}
+		json.NewEncoder(w).Encode(task)
+		w.WriteHeader(http.StatusOK)
+	})
+
+	http.ListenAndServe(":8080", nil)
 
 }
