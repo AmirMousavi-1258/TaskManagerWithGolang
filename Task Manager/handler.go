@@ -2,7 +2,8 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
+	"log"
 	"net/http"
 	"strconv"
 )
@@ -24,7 +25,7 @@ func (h *TaskHandler) GetAllTasks(w http.ResponseWriter, r *http.Request) {
 
 	if errGetAll != nil {
 		w.WriteHeader(http.StatusInternalServerError)
-		fmt.Println(errGetAll)
+		log.Println(errGetAll)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -43,8 +44,12 @@ func (h *TaskHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
 
 	id, errAdd := h.manager.Add(t)
 	if errAdd != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		fmt.Println(errAdd)
+		if errors.Is(errAdd, ErrInvalidTitle) {
+			w.WriteHeader(http.StatusBadRequest)
+		} else {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		log.Println(errAdd)
 		return
 	}
 
@@ -61,13 +66,19 @@ func (h *TaskHandler) GetTaskByID(w http.ResponseWriter, r *http.Request) {
 	intId, errParse := strconv.ParseInt(strId, 10, 64)
 	if errParse != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		fmt.Println(errParse)
+		log.Println(errParse)
 		return
 	}
 	task, errGet := h.manager.GetByID(intId)
 	if errGet != nil {
-		w.WriteHeader(http.StatusNotFound)
-		fmt.Println(errGet)
+		if errors.Is(errGet, ErrTaskNotFound) {
+			w.WriteHeader(http.StatusNotFound)
+		} else if errors.Is(errGet, ErrInvaildID) {
+			w.WriteHeader(http.StatusBadRequest)
+		} else {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		log.Println(errGet)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -78,13 +89,20 @@ func (h *TaskHandler) DeleteTask(w http.ResponseWriter, r *http.Request) {
 	intId, errParse := strconv.ParseInt(strId, 10, 64)
 	if errParse != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		fmt.Println(errParse)
+		log.Println(errParse)
 		return
 	}
 	errDel := h.manager.Delete(intId)
 	if errDel != nil {
-		w.WriteHeader(http.StatusNotFound)
-		fmt.Println(errDel)
+		if errors.Is(errDel, ErrTaskNotFound) {
+			w.WriteHeader(http.StatusNotFound)
+		} else if errors.Is(errDel, ErrInvaildID) {
+			w.WriteHeader(http.StatusBadRequest)
+		} else {
+
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		log.Println(errDel)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -94,27 +112,34 @@ func (h *TaskHandler) UpdateTask(w http.ResponseWriter, r *http.Request) {
 	intId, errParse := strconv.ParseInt(strId, 10, 64)
 	if errParse != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		fmt.Println(errParse)
+		log.Println(errParse)
 		return
 	}
 	var t Task
 	errDec := json.NewDecoder(r.Body).Decode(&t)
 	if errDec != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		fmt.Println(errDec)
+		log.Println(errDec)
 		return
 	}
 	t.ID = intId
 	errUpd := h.manager.Update(t)
 	if errUpd != nil {
-		w.WriteHeader(http.StatusNotFound)
-		fmt.Println(errUpd)
+		if errors.Is(errUpd, ErrTaskNotFound) {
+			w.WriteHeader(http.StatusNotFound)
+		} else if errors.Is(errUpd, ErrInvalidTitle) || errors.Is(errUpd, ErrInvaildID) {
+			w.WriteHeader(http.StatusBadRequest)
+		} else {
+
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		log.Println(errUpd)
 		return
 	}
 	response := map[string]any{
 		"message": "Task Updated succesfully",
 		"id":      intId,
 	}
-	w.WriteHeader(http.StatusNoContent)
+	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(response)
 }

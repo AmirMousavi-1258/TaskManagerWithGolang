@@ -1,7 +1,7 @@
 package main
 
 import (
-	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -19,7 +19,7 @@ func NewTaskManager(ts TaskStorage) *TaskManager {
 
 func (t *TaskManager) Add(T Task) (int64, error) {
 	if strings.TrimSpace(T.Title) == "" {
-		return 0, errors.New("task title cannot be empty")
+		return 0, fmt.Errorf("Add Error : %w", ErrInvalidTitle)
 	}
 	return t.storage.SaveTask(T)
 }
@@ -28,22 +28,22 @@ func (t TaskManager) GetAll() ([]Task, error) {
 }
 func (t TaskManager) GetByID(id int64) (Task, error) {
 	if id <= 0 {
-		return Task{}, errors.New("task id should be positive")
+		return Task{}, fmt.Errorf("GetByID Error : %w", ErrInvaildID)
 	}
 	return t.storage.GetTaskByID(id)
 }
 func (t *TaskManager) Delete(id int64) error {
 	if id <= 0 {
-		return errors.New("task id should be positive")
+		return fmt.Errorf("Delete Error : %w", ErrInvaildID)
 	}
 	return t.storage.DeleteTask(id)
 }
 func (t *TaskManager) Update(T Task) error {
 	if strings.TrimSpace(T.Title) == "" {
-		return errors.New("task title cannot be empty")
+		return fmt.Errorf("Update Error : %w", ErrInvalidTitle)
 	}
 	if T.ID <= 0 {
-		return errors.New("task id should be positive")
+		return fmt.Errorf("Update Error : %w", ErrInvaildID)
 	}
 	return t.storage.UpdateTask(T)
 }
